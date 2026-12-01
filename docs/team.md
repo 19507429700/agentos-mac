@@ -42,9 +42,13 @@ Mac 版 AgentOS 有两个账号，团队互查要分在两边：
 
 ## 第一步（管理员做一次）：邀请他进团队网络
 
-和 Windows 一样：管理员在 Tailscale 后台 → **Users** → **Invite users**，填他的邮箱。免费版一个网络最多 6 人。
+和 Windows 一样：管理员在 Tailscale 后台 → **Users** → **Invite users**。邮件常收不到，更稳的是**复制邀请链接**，用飞书或微信发给他。免费版一个网络最多 6 人。
 
-**成功的样子**：他的邮箱里收到邀请。
+- 他在浏览器里打开链接、用自己的账号接受。**要在第二步登录之前接受**，不然 Tailscale 会给他另建一个只有他自己的网络。
+- 如果网页显示 **User approval required**：管理员到 **Users**，在他那一行点 **…** → **Approve**。
+- 他的电脑连上以后：**Machines** 里点 **…** → **Disable key expiry**，免得 180 天后掉线。
+
+**成功的样子**：管理员后台的 Users 里有他，没有「待批准」。
 
 ## 第二步（本人，一次）：装 Tailscale 开源版，加入网络
 
@@ -89,6 +93,7 @@ sudo tailscale up --operator=$(whoami)
 - `--operator=$(whoami)` 是什么：让你自己的账号以后不用 sudo 就能打开、关闭共享。
 - 成功的样子：浏览器里显示 Success；终端里命令自己结束。
 - 本人不在电脑旁也行：把网址发给他，他在自己的手机或电脑浏览器里打开登录，效果一样。
+- 如果 `tailscale status` 里只有自己这一台：进了自己的网络。先 `sudo tailscale logout`，确认邀请已接受，再运行一次上面这条，登录页选管理员的网络。
 - 一直没出网址：多半是上一小步的代理没设好。按 Ctrl+C 停掉，看 `tail -5 /opt/homebrew/var/log/tailscaled.log`，有 `context deadline exceeded` 就是连不上官方服务器。
 
 **4. 检查**
@@ -187,4 +192,5 @@ python3 ~/AgentOS/ops/team_chat_server.py on --name "你的名字"
 | 2026-11-26 | 一台在用的 Mac 上采集（写进临时目录，没动正在用的知识库） | 通过：WorkBuddy 108 个会话文件、Claude Code 114 个、Grok Bot 14 个，约 3 秒；Codex 本机没用过 |
 | 2026-11-26 | launchd 拉起查询服务、`off` 时卸掉 | 通过：本机 `/health` 有回应，卸掉后不再运行 |
 | 2026-11-26 | 装 Tailscale 开源版（1.104.7）；agentos 账号能不能用 `tailscale status` | 通过：装成开机系统服务（/Library/LaunchDaemons），控制接口对所有账号开放，两个账号都能运行 `tailscale status`（未登录时显示 Logged out.） |
-| — | Mac 登录 Tailscale 后，和 Windows 在飞书里互查 | 待测 |
+| 2026-12-01 | 一台在用的 Mac 拉更新、加入团队网络、打开共享 | 通过：Tailscale 走代理后能登录；接受邀请、管理员批准后进了团队网络；从 Mac 能查到 Windows 成员的记录，经团队地址也能查到 Mac 自己（第一次打开共享要等几秒发证书） |
+| — | Windows 成员在飞书里查 Mac 成员；Mac 上的机器人查别人 | 待测 |
