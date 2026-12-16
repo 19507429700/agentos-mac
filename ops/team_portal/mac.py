@@ -1,0 +1,176 @@
+"""Existing macOS installation. Run in the logged-in member's launchd domain."""
+import ctypes as c
+import getpass
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+from . import binding as b
+from .sync_client import run, request, SyncBusy
+
+STATE=Path.home()/'.agentos'
+HOME=STATE/'team-cloud'
+CONFIG=HOME/'device.json'
+MARK=HOME/'bridge-cutover'
+b.MARK=MARK
+RAW=Path('/Users/agentos/agentos/spaces/me/raw')
+AGENTS=Path.home()/'Library/LaunchAgents'
+JOB='com.agentos.member-sync'
+BRIDGE='com.agentos.bridge'
+OLD='com.agentos.team-chat'
+
+def keychain(device,token=None):
+    # Keep tokens out of argv, plist and the source checkout.
+    lib=c.CDLL('/System/Library/Frameworks/Security.framework/Security')
+    svc=b'cn.bitflows.team.agentos'
+    account=device.encode()
+    args=(None,len(svc),svc,len(account),account)
+    if token is not None:
+        raw=token.encode()
+        status=lib.SecKeychainAddGenericPassword(*args,len(raw),raw,None)
+        if status:raise b.SetupError('写入登录钥匙串失败，请确认钥匙串已解锁。')
+        return
+    size=c.c_uint32()
+    data=c.c_void_p()
+    status=lib.SecKeychainFindGenericPassword(*args,c.byref(size),c.byref(data),None)
+    if status:raise b.SetupError('无法读取登录钥匙串，请解锁后重新运行。')
+    try:return c.string_at(data,size.value).decode()
+    finally:lib.SecKeychainItemFreeContent(None,data)
+
+def atomic(path,data):
+    tmp=path.with_suffix('.new')
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+def plist(label):
+    return AGENTS/(label+'.plist')
+
+def domain():
+    return 'gui/'+str(os.getuid())
+
+def ctl(*args,check=True):
+    return subprocess.run(['/bin/launchctl',*args],check=check,capture_output=True,timeout=25)
+
+def loaded(label):
+    return ctl('print',domain()+'/'+label,check=False).returncode==0
+
+def stop(label):
+    target=domain()+'/'+label
+    ctl('disable',target)
+    if loaded(label):ctl('bootout',target)
+    if loaded(label):raise b.SetupError('本机任务仍在运行，已停止切换。')
+
+def start(label):
+    ctl('enable',domain()+'/'+label)
+    if not loaded(label):ctl('bootstrap',domain(),str(plist(label)))
+
+def task(action):
+    if action=='StopBridge':
+        if not MARK.exists():atomic(MARK,b'1' if loaded(BRIDGE) else b'0')
+        stop(BRIDGE)
+    elif action=='RestoreBridge' and MARK.exists():
+        if MARK.read_bytes()==b'1':start(BRIDGE)
+        MARK.unlink()
+
+def retire():
+    path=STATE/'team-sharing.json'
+    if path.exists():
+        cfg=json.loads(path.read_text('utf8'))
+        if cfg.get('enabled'):
+            cfg['enabled']=False
+            atomic(path,json.dumps(cfg,ensure_ascii=False).encode())
+    stop(OLD)
+
+def install():
+    AGENTS.mkdir(parents=True,exist_ok=True)
+    config=dict(Label=JOB,ProgramArguments=[sys.executable,'-m','team_portal.mac','sync'],
+                WorkingDirectory=str(Path(__file__).resolve().parents[1]),
+                StartInterval=600,RunAtLoad=True,ProcessType='Background',
+                StandardOutPath=str(HOME/'sync.log'),StandardErrorPath=str(HOME/'error.log'))
+    stop(JOB)
+    atomic(plist(JOB),plistlib.dumps(config))
+    start(JOB)
+    if not loaded(JOB):raise b.SetupError('定时同步任务没有加载。')
+
+def report(p,status,failed=0):
+    def state(label):
+        return 'enabled' if loaded(label) else ('disabled' if plist(label).exists() else 'absent')
+    b.report(p,status,failed,dict(scheduler=state(JOB),bridge=state(BRIDGE),sharing=state(OLD)))
+
+def main(action):
+    if sys.platform!='darwin' or os.getuid()==0:raise b.SetupError('请用 Mac 当前登录账号执行，不要使用 sudo。')
+    os.umask(0o077)
+    HOME.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if action=='status':
+        print('同步任务',loaded(JOB),'旧互查运行',loaded(OLD),'本机飞书运行',loaded(BRIDGE))
+        result=HOME/'last-result.json'
+        if result.exists():print(result.read_text('utf8'))
+        return
+    if action=='pause':
+        stop(JOB)
+        print('已暂停本机定时同步。')
+        return
+    if action not in ('setup','sync','local'):raise b.SetupError('支持 setup / sync / status / pause / local')
+    if CONFIG.exists():
+        p=json.loads(CONFIG.read_text('utf8'))
+        p['token']=keychain(p['device'])
+    elif action=='setup':
+        sources=sorted(k for k in b.OPTIONS if (RAW/k).is_dir() and not b.linked_path(RAW/k))
+        if not sources:raise b.SetupError('没有找到可读归档，请先确认原采集器已在 /Users/agentos/agentos/spaces/me/raw 生成资料。')
+        b.validate(RAW,sources)
+        print(b.SITE,RAW,sources)
+        print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，已共享会话会更新到项目。停用本机旧互查。')
+        print('长期个人接口凭据存入登录钥匙串，权限不限上传，改密码不会撤销。')
+        uid=input('本人网站成员账号（回车退出） ').strip()
+        if not uid:return
+        p=b.enroll(uid,getpass.getpass('网站密码（不显示） '))
+        p['sources']=sources
+        keychain(p['device'],p['token'])
+        atomic(CONFIG,json.dumps({k:v for k,v in p.items() if k!='token'}).encode())
+    else:raise b.SetupError('请先执行首次接入。')
+    p.update(url=b.SITE,roots={'raw':str(RAW)},state_dir=str(HOME),include_files=False)
+    def api(path,body=None):return request(p,path,body)
+    if action=='sync':
+        try:
+            b.validate(RAW,p['sources'])
+            if any(not (RAW/k).is_dir() or b.linked_path(RAW/k) for k in p['sources']):
+                raise b.SetupError('原归档目录不可用。')
+            result=run(p)
+        except SyncBusy:return
+        except Exception:
+            report(p,'failed',1)
+            raise
+        n=result.get('failed',0)
+        report(p,'paused' if result.get('paused') else 'failed' if n else 'ok',n)
+        return
+    if api('/api/storage/health')['instance']!=p['expected_instance'] or api('/api/me')['user']['id']!=p['user_id']:
+        raise b.SetupError('网站实例或成员不一致，未修改本机任务。')
+    print('当前成员',p['user_id'])
+    if action=='local':
+        if not MARK.exists():raise b.SetupError('无本机迁移记录。')
+        cfg=b.bot_fields(STATE/'bridge.env')
+        cloud=api('/api/feishu/config')
+        if any(cfg[k]!=cloud.get(k) for k in ('app_id','open_id')):raise b.SetupError('绑定身份不匹配。')
+        api('/api/feishu/agent',dict(enabled=False))
+        if api('/api/feishu/agent')['enabled']:raise b.SetupError('未确认云端停用。')
+        task('RestoreBridge')
+        print('云端已关闭。本机飞书运行',loaded(BRIDGE))
+        return
+    install()
+    retire()
+    print('已启动定时同步，请在网站确认首次上传结果。本机旧互查已停用。')
+    try:
+        if input('迁移飞书将把机器人凭据交给云端，停用本机接收，并授权个人模型计费和回复文件。输入 Y 迁移，回车跳过 ').strip().upper()=='Y':
+            b.migrate(STATE,api,task)
+    finally:report(p,'status')
+
+if __name__=='__main__':
+    try:main(sys.argv[1] if len(sys.argv)>1 else 'setup')
+    except (b.SetupError,b.EnrollmentError,RuntimeError) as exc:
+        print(str(exc),file=sys.stderr)
+        sys.exit(1)
+    except (ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+        print('未完成，请检查归档权限、网络与登录任务。',type(exc).__name__,file=sys.stderr)
+        sys.exit(1)
