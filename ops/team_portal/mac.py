@@ -158,6 +158,8 @@ def main(action):
         task('RestoreBridge')
         print('云端已关闭。本机飞书运行',loaded(BRIDGE))
         return
+    from team_portal.sync_client import configure_documents
+    configure_documents(p)
     install()
     retire()
     print('已启动定时同步，请在网站确认首次上传结果。本机旧互查已停用。')
