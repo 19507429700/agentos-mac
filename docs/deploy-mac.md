@@ -1,3 +1,5 @@
+> 本页用于本机安装。已经安装的成员请按[团队接入与更新指南](team-cloud.md)操作，日常更新无需重装。
+
 # AgentOS 安装教程：Mac
 
 照着从上往下做。每一步都在**你自己的账号**的「终端」里运行（按 ⌘ + 空格，输入「终端」或 Terminal，回车；新版 macOS 没有「启动台 → 其他」这个入口了）。代码块里的命令**一次复制一条**，粘贴到终端，回车。
@@ -442,7 +444,7 @@ sudo -u agentos -H ~/AgentOS/ops/use-deepseek.sh
 
 ## 日常和排错
 
-- **本机 AI 聊天**（WorkBuddy、Claude Code、Codex、Grok Bot）：安装脚本自动装好，每 10 分钟采集一次，在飞书里问「我最近和 AI 聊了什么」就能查。想和团队互相查进度，见 [team.md](team.md)。
+- **本机 AI 聊天**（WorkBuddy、Claude Code、Codex、Grok Bot）：安装脚本自动装好，每 10 分钟采集一次，在飞书里问「我最近和 AI 聊了什么」就能查。项目共享见[成员指南](team-cloud.md)。
 - **日志**都在 `~/.agentos/logs/`：`bridge.log`（机器人）、`collect-mail.log`、`collect-feishu.log`、`daily-review.log` 等。看最后几行：`tail -50 ~/.agentos/logs/bridge.log`
 - **拉更新**（模板有新版本时）：
 

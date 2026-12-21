@@ -1,12 +1,21 @@
-# AgentOS（Mac 版）
+# AgentOS · Mac
 
-个人 AI 助理：在手机飞书里一句话派活；它自动读你的飞书聊天、文档、邮件、微信、讯飞录音，每晚写复盘推到手机；出合同、出文件、写飞书文档、起草邮件，对外发送前要你点头。方案见 [docs/plan.md](docs/plan.md)。
+[打开团队工作台](https://team.bitflows.cn/) · [成员接入与更新](docs/team-cloud.md) · [云端复盘和备份](docs/Cloud-notebooks.md)
 
-**怎么装：照着 [docs/deploy-mac.md](docs/deploy-mac.md) 一步步做。** 核心就是一条可以重复运行的安装脚本：
+只用网页直接登录。需要自动同步电脑上的聊天时，在原安装目录操作。
 
-```bash
-~/AgentOS/ops/install-mac.sh
-```
+| 场景 | 操作 |
+| --- | --- |
+| 已安装，首次接入 | 先运行 `Team-Update.command`，再运行 `Team-Cloud.command`。没有入口请看[旧版接入命令](docs/team-cloud.md#首次接入) |
+| 日常更新 | 只运行 `Team-Update.command` |
+| 首次开启复盘或调整接入选项 | 更新后运行 `Team-Cloud.command` |
+| 新电脑需要本机采集 | 查看[Mac 安装指南](docs/deploy-mac.md) |
+
+## 仅供维护本机独立版
+
+已接入云端的成员按上方指南更新。已迁移飞书或每日复盘的电脑请勿重复启动对应的本机任务。
+
+[本机方案](docs/plan.md)
 
 ## 它在 Mac 上怎么跑
 
@@ -39,5 +48,4 @@ docs/                 部署文档、方案
 - 手动补写某天的复盘：`~/AgentOS/ops/daily-review.sh 2026-11-09`
 - 手动备份知识库：`~/AgentOS/ops/push-kb.sh`
 - 本机 AI 聊天（WorkBuddy、Claude Code、Codex、Grok Bot）：安装脚本自动每 10 分钟采集，搜索和复盘都会用到
-- 团队互查（在飞书里问同事最近和 AI 聊到哪了，Mac 和 Windows 互通）：见 [docs/team.md](docs/team.md)
 - 离线测试：`/usr/bin/python3 -m unittest discover -s ~/AgentOS/ops -p 'test_*.py'`
