@@ -59,9 +59,16 @@ def enroll(uid, password, opener=None):
     csrf = call('/api/login', {'id':uid, 'password':password})['csrf']
     try:
         user = call('/api/me')['user']
-        if user['id'] != uid or user['role'] != 'member':
-            raise ValueError('请使用本人普通成员账号。管理员已有独立同步程序。')
-        key = call('/api/token', {}, csrf)['token']
+        if user['id'] != uid or user['role'] not in ('member','admin'):
+            raise ValueError('请使用本人账号。')
+        if h.get('personal_device'):
+            key = call('/api/token', {'scope':'personal-device'}, csrf)['token']
+            if not key.startswith('device_'):raise ValueError('未获得个人设备凭据')
+        elif user['role']=='member':
+            print('旧网站凭据权限不限上传，请尽快升级网站。')
+            key = call('/api/token', {}, csrf)['token']
+        else:
+            raise ValueError('管理员设备接入需要先升级网站至 3.0.2')
         return {'user_id':uid,'token':key,'expected_instance':h['instance'],
                 'device':'mac_'+secrets.token_hex(12)}
     finally:

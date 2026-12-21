@@ -122,7 +122,7 @@ def main(action):
         b.validate(RAW,sources)
         print(b.SITE,RAW,sources)
         print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，已共享会话会更新到项目。停用本机旧互查。')
-        print('长期个人接口凭据存入登录钥匙串，权限不限上传，改密码不会撤销。')
+        print('长期个人接口凭据存入登录钥匙串，可管理本人同步、复盘、分类与飞书配置，改密码不会撤销。')
         uid=input('本人网站成员账号（回车退出） ').strip()
         if not uid:return
         p=b.enroll(uid,getpass.getpass('网站密码（不显示） '))
@@ -160,6 +160,8 @@ def main(action):
         return
     from team_portal.sync_client import configure_documents
     configure_documents(p)
+    from team_portal.notebook_mirror import configure
+    configure(p)
     install()
     retire()
     print('已启动定时同步，请在网站确认首次上传结果。本机旧互查已停用。')
