@@ -15,7 +15,21 @@ HOME=STATE/'team-cloud'
 CONFIG=HOME/'device.json'
 MARK=HOME/'bridge-cutover'
 b.MARK=MARK
-RAW=Path('/Users/agentos/agentos/spaces/me/raw')
+LEGACY=Path('/Users/agentos/agentos/spaces/me/raw')
+RAW=Path(__file__).resolve().parents[2]/'spaces/me/raw'
+
+def archive(config=None):
+    # Existing installations always used LEGACY. Never silently bind a different tree.
+    if config is not None:
+        return Path(config.get('archive') or LEGACY)
+    if os.environ.get('AGENTOS_RAW'):return Path(os.environ['AGENTOS_RAW']).expanduser()
+    candidates=[r for r in (RAW,LEGACY) if any((r/k).is_dir() for k in b.OPTIONS)]
+    if len(candidates)>1 and not RAW.samefile(LEGACY):
+        print('发现两个归档，请确认本人采集位置。1',RAW,' 2',LEGACY)
+        answer=input('选择 1 或 2，回车取消 ').strip()
+        if answer not in ('1','2'):raise b.SetupError('已取消，未绑定。')
+        return candidates[int(answer)-1]
+    return candidates[0] if candidates else RAW
 AGENTS=Path.home()/'Library/LaunchAgents'
 JOB='com.agentos.member-sync'
 BRIDGE='com.agentos.bridge'
@@ -104,7 +118,7 @@ def main(action):
     os.umask(0o077)
     HOME.mkdir(parents=True,exist_ok=True,mode=0o700)
     if action=='status':
-        print('同步任务',loaded(JOB),'旧互查运行',loaded(OLD),'本机飞书运行',loaded(BRIDGE))
+        print('本机绑定',CONFIG.is_file(),'同步任务',loaded(JOB),'旧互查运行',loaded(OLD),'本机飞书运行',loaded(BRIDGE))
         result=HOME/'last-result.json'
         if result.exists():print(result.read_text('utf8'))
         return
@@ -116,26 +130,38 @@ def main(action):
     if CONFIG.exists():
         p=json.loads(CONFIG.read_text('utf8'))
         p['token']=keychain(p['device'])
+        raw=archive(p)
+        if action=='setup' and (not raw.is_dir() or any(not (raw/k).is_dir() for k in p['sources'])):
+            new=archive()
+            print('原归档不可用。请确认本人网站账号、原目录、新目录',p['user_id'],raw,new)
+            if input('确认迁移同一人的归档请输入 YES，回车取消 ').strip()!='YES':raise b.SetupError('未变更原绑定')
+            b.validate(new,p['sources'])
+            if not all((new/k).is_dir() for k in p['sources']):raise b.SetupError('原授权来源不齐全')
+            raw=new
+            p['archive']=str(raw)
+            atomic(CONFIG,json.dumps({k:v for k,v in p.items() if k!='token'}).encode())
     elif action=='setup':
-        sources=sorted(k for k in b.OPTIONS if (RAW/k).is_dir() and not b.linked_path(RAW/k))
-        if not sources:raise b.SetupError('没有找到可读归档，请先确认原采集器已在 /Users/agentos/agentos/spaces/me/raw 生成资料。')
-        b.validate(RAW,sources)
-        print(b.SITE,RAW,sources)
+        raw=archive()
+        sources=sorted(k for k in b.OPTIONS if (raw/k).is_dir() and not b.linked_path(raw/k))
+        if not sources:raise b.SetupError('没有找到可读归档，请核对采集目录 '+str(raw)+' 。')
+        b.validate(raw,sources)
+        print(b.SITE,raw,sources)
         print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，已共享会话会更新到项目。停用本机旧互查。')
         print('长期个人接口凭据存入登录钥匙串，可管理本人同步、复盘、分类与飞书配置，改密码不会撤销。')
         uid=input('本人网站成员账号（回车退出） ').strip()
         if not uid:return
         p=b.enroll(uid,getpass.getpass('网站密码（不显示） '))
         p['sources']=sources
+        p['archive']=str(raw)
         keychain(p['device'],p['token'])
         atomic(CONFIG,json.dumps({k:v for k,v in p.items() if k!='token'}).encode())
     else:raise b.SetupError('请先执行首次接入。')
-    p.update(url=b.SITE,roots={'raw':str(RAW)},state_dir=str(HOME),include_files=False)
+    p.update(url=b.SITE,roots={'raw':str(raw)},state_dir=str(HOME),include_files=False)
     def api(path,body=None):return request(p,path,body)
     if action=='sync':
         try:
-            b.validate(RAW,p['sources'])
-            if any(not (RAW/k).is_dir() or b.linked_path(RAW/k) for k in p['sources']):
+            b.validate(raw,p['sources'])
+            if any(not (raw/k).is_dir() or b.linked_path(raw/k) for k in p['sources']):
                 raise b.SetupError('原归档目录不可用。')
             result=run(p)
         except SyncBusy:return
