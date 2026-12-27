@@ -78,7 +78,17 @@ def enroll(uid, password, opener=None):
             pass
 
 
+def system_path(root):
+    # macOS aliases /var and /tmp. Never resolve links inside a user's archive.
+    if root.anchor=='/' and len(root.parts)>1 and root.parts[1] in ('var','tmp'):
+        alias=Path('/')/root.parts[1]
+        canonical=Path('/private')/root.parts[1]
+        if alias.is_symlink() and alias.resolve()==canonical:
+            return canonical.joinpath(*root.parts[2:])
+    return root
+
 def validate(root, sources):
+    root=system_path(root)
     if not sources or not set(sources) <= OPTIONS:
         raise ValueError('同步范围只接受 ai、wechat、feishu。')
     if (not root.is_absolute() or root.parts[-3:] != ('spaces','me','raw')

@@ -206,6 +206,12 @@ def run_locked(profile,send=request,dry_run=False,ctx=None):
         sync_status=send(profile,'/api/sync/status')
         dr.start(profile,send,sync_status,ctx)
         if not sync_status['enabled']: return {'paused':True,'uploaded':0,'failed':0}
+    if not dry_run and profile.get('_bound_archive'):
+        from .binding import validate
+        root=Path(profile['roots']['raw'])
+        validate(root,profile['sources'])
+        if any(not (root/k).is_dir() or linked_path(root/k) for k in profile['sources']):
+            raise ValueError('原授权归档目录不完整')
     if not dry_run and profile.get('sources') and 'raw' in profile['roots']:
         root=Path(profile['roots']['raw'])
         if not root.is_dir() or any(linked_path(n) for n in (root,*root.parents)):

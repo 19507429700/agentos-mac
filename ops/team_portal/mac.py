@@ -130,9 +130,9 @@ def main(action):
     if CONFIG.exists():
         p=json.loads(CONFIG.read_text('utf8'))
         p['token']=keychain(p['device'])
-        raw=archive(p)
+        raw=b.system_path(archive(p))
         if action=='setup' and (not raw.is_dir() or any(not (raw/k).is_dir() for k in p['sources'])):
-            new=archive()
+            new=b.system_path(archive())
             print('原归档不可用。请确认本人网站账号、原目录、新目录',p['user_id'],raw,new)
             if input('确认迁移同一人的归档请输入 YES，回车取消 ').strip()!='YES':raise b.SetupError('未变更原绑定')
             b.validate(new,p['sources'])
@@ -141,7 +141,7 @@ def main(action):
             p['archive']=str(raw)
             atomic(CONFIG,json.dumps({k:v for k,v in p.items() if k!='token'}).encode())
     elif action=='setup':
-        raw=archive()
+        raw=b.system_path(archive())
         sources=sorted(k for k in b.OPTIONS if (raw/k).is_dir() and not b.linked_path(raw/k))
         if not sources:raise b.SetupError('没有找到可读归档，请核对采集目录 '+str(raw)+' 。')
         b.validate(raw,sources)
@@ -160,9 +160,7 @@ def main(action):
     def api(path,body=None):return request(p,path,body)
     if action=='sync':
         try:
-            b.validate(raw,p['sources'])
-            if any(not (raw/k).is_dir() or b.linked_path(raw/k) for k in p['sources']):
-                raise b.SetupError('原归档目录不可用。')
+            p['_bound_archive']=True
             result=run(p)
         except SyncBusy:return
         except Exception:
