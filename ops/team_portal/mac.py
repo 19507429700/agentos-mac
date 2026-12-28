@@ -146,7 +146,7 @@ def main(action):
         if not sources:raise b.SetupError('没有找到可读归档，请核对采集目录 '+str(raw)+' 。')
         b.validate(raw,sources)
         print(b.SITE,raw,sources)
-        print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，已共享会话会更新到项目。停用本机旧互查。')
+        print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，请核对网站共享范围，3.2.0 起默认固定版本，仅持续共享会跟随新消息。停用本机旧互查。')
         print('长期个人接口凭据存入登录钥匙串，可管理本人同步、复盘、分类与飞书配置，改密码不会撤销。')
         uid=input('本人网站成员账号（回车退出） ').strip()
         if not uid:return
