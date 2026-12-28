@@ -1,12 +1,12 @@
 name: Member sync regression
 on:
   push:
-    branches: [qa-member-322]
+    branches: [qa-member-322-intel]
 permissions:
   contents: read
 jobs:
   sync:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -18,3 +18,25 @@ jobs:
       - name: Verify sync and local recovery using fixtures
         working-directory: ops
         run: python -B -X utf8 -m unittest -v test_onboarding test_team_portal_delta_client test_device_round test_approval_cleanup test_dialogue_continuity test_collect_ai_chats test_ai_chat_local test_team_cloud
+
+      - name: Run recorded shell entry with terminal and without credentials
+        working-directory: ops
+        run: |
+          python -B -X utf8 - <<'PY'
+          import os, pathlib, pty, subprocess, sys, tempfile
+          with tempfile.TemporaryDirectory() as tmp:
+              root=pathlib.Path(tmp)
+              (root/'spaces/me/raw/ai').mkdir(parents=True)
+              env=dict(os.environ,HOME=tmp,AGENTOS_RAW=str(root/'spaces/me/raw'),PYTHONUTF8='1')
+              master,slave=pty.openpty()
+              try:
+                  p=subprocess.Popen(['bash','../Team-Cloud.command'],stdin=slave,stdout=slave,stderr=slave,env=env)
+                  os.write(master,b'\n')
+                  assert p.wait(timeout=15)==1
+                  output=os.read(master,16000).decode('utf8')
+                  assert '未绑定' in output,output
+                  assert not (root/'.agentos/team-cloud/device.json').exists()
+              finally:
+                  os.close(master)
+                  os.close(slave)
+          PY
