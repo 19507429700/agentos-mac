@@ -3,6 +3,7 @@ import base64
 import hashlib
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,8 @@ class ClientDelta(unittest.TestCase):
     def setUp(self):
         temp=tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root=Path(temp.name)
+        # macOS uses a symlinked temporary directory. Bind the real fixture path.
+        root=Path(temp.name).resolve()
         env=patch.dict(os.environ,CODEX_HOME=str(root/'codex'),AGENTOS_STATE_DIR=str(root/'fake'))
         env.start()
         self.addCleanup(env.stop)
@@ -93,4 +95,15 @@ class ClientDelta(unittest.TestCase):
             self.assertNotEqual(path,'/api/sync/complete')
             return self.send(p,path,b)
         self.assertEqual(sc.run(self.profile,legacy)['failed'],1)
+        self.assertEqual(self.commits,0)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS symlink fixture')
+    def test_linked_archive_stays_blocked(self):
+        real=Path(self.profile['roots']['raw'])
+        linked=real.with_name('raw-link')
+        linked.symlink_to(real, target_is_directory=True)
+        self.profile['roots']['raw']=str(linked)
+        with self.assertRaisesRegex(ValueError, '归档目录缺失或不安全'):
+            sc.run(self.profile,self.send)
+        self.assertEqual(self.offsets,[])
         self.assertEqual(self.commits,0)
