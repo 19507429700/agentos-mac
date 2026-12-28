@@ -115,8 +115,10 @@ def report(p,status,failed=0):
 
 def main(action):
     if sys.platform!='darwin' or os.getuid()==0:raise b.SetupError('请用 Mac 当前登录账号执行，不要使用 sudo。')
+    from . import onboarding
+    if action=='setup':onboarding.require_terminal()
     os.umask(0o077)
-    HOME.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if action!='check':HOME.mkdir(parents=True,exist_ok=True,mode=0o700)
     if action=='status':
         print('本机绑定',CONFIG.is_file(),'同步任务',loaded(JOB),'旧互查运行',loaded(OLD),'本机飞书运行',loaded(BRIDGE))
         result=HOME/'last-result.json'
@@ -126,7 +128,7 @@ def main(action):
         stop(JOB)
         print('已暂停本机定时同步。')
         return
-    if action not in ('setup','sync','local'):raise b.SetupError('支持 setup / sync / status / pause / local')
+    if action not in ('setup','sync','local','check'):raise b.SetupError('支持 setup / sync / status / pause / local / check')
     if CONFIG.exists():
         p=json.loads(CONFIG.read_text('utf8'))
         p['token']=keychain(p['device'])
@@ -149,12 +151,15 @@ def main(action):
         print('登录即绑定。将每10分钟上传上述来源已有和新增的本人授权会话及匹配附件，请核对网站共享范围，3.2.0 起默认固定版本，仅持续共享会跟随新消息。停用本机旧互查。')
         print('长期个人接口凭据存入登录钥匙串，可管理本人同步、复盘、分类与飞书配置，改密码不会撤销。')
         uid=input('本人网站成员账号（回车退出） ').strip()
-        if not uid:return
+        if not uid:raise b.SetupError('未绑定，尚未接入。')
         p=b.enroll(uid,getpass.getpass('网站密码（不显示） '))
         p['sources']=sources
         p['archive']=str(raw)
         keychain(p['device'],p['token'])
         atomic(CONFIG,json.dumps({k:v for k,v in p.items() if k!='token'}).encode())
+    elif action=='check':
+        print('CHECK INCOMPLETE  本机未绑定，请本人运行 Team-Cloud。')
+        raise SystemExit(2)
     else:raise b.SetupError('请先执行首次接入。')
     p.update(url=b.SITE,roots={'raw':str(raw)},state_dir=str(HOME),include_files=False)
     def api(path,body=None):return request(p,path,body)
@@ -171,6 +176,8 @@ def main(action):
         return
     if api('/api/storage/health')['instance']!=p['expected_instance'] or api('/api/me')['user']['id']!=p['user_id']:
         raise b.SetupError('网站实例或成员不一致，未修改本机任务。')
+    if action=='check':
+        raise SystemExit(onboarding.inspect(p,'enabled' if loaded(JOB) else 'absent'))
     print('当前成员',p['user_id'])
     if action=='local':
         if not MARK.exists():raise b.SetupError('无本机迁移记录。')
@@ -183,19 +190,24 @@ def main(action):
         print('云端已关闭。本机飞书运行',loaded(BRIDGE))
         return
     from team_portal.sync_client import configure_documents
-    configure_documents(p)
-    from team_portal.notebook_mirror import configure
-    configure(p)
+    result=onboarding.configure(p)
+    if result not in ('pending','failed'):
+        try:configure_documents(p)
+        except EOFError:print('保留飞书文档原设置。')
     install()
     retire()
     print('已启动定时同步，请在网站确认首次上传结果。本机旧互查已停用。')
     try:
+        onboarding.finish(result)
         if input('迁移飞书将把机器人凭据交给云端，停用本机接收，并授权个人模型计费和回复文件。输入 Y 迁移，回车跳过 ').strip().upper()=='Y':
             b.migrate(STATE,api,task)
     finally:report(p,'status')
 
 if __name__=='__main__':
     try:main(sys.argv[1] if len(sys.argv)>1 else 'setup')
+    except (EOFError,KeyboardInterrupt):
+        print('交互中断，请运行 Team-Cloud check 核对。')
+        sys.exit(2)
     except (b.SetupError,b.EnrollmentError,RuntimeError) as exc:
         print(str(exc),file=sys.stderr)
         sys.exit(1)
