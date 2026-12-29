@@ -53,11 +53,24 @@ if [[ "$head" != "$base" && "$target" != "$base" ]]; then
     check_notes_only "$base" "$head"
 fi
 
+# A diverged merge can replace ignored files despite --no-overwrite-ignore.
+set -o pipefail
+git diff --name-only --no-renames --no-ext-diff --diff-filter=A -z "$base" "$target" -- |
+    while IFS= read -r -d '' path; do
+        if [[ -e "$path" || -L "$path" ]]; then
+            stop_update '团队新增文件与本机已有文件同名，已停止更新，请先核对。'
+        fi
+        while [[ "$path" == */* ]]; do
+            path=${path%/*}
+            if [[ -L "$path" || ( -e "$path" && ! -d "$path" ) ]]; then
+                stop_update '团队新增目录与本机已有文件或链接冲突，已停止更新。'
+            fi
+        done
+    done
 # A scheduled backup may have changed the index or HEAD while the fetch was running.
 check_worktree
 current=$(git rev-parse --verify 'HEAD^{commit}')
 [[ "$current" == "$head" ]] || stop_update '获取更新期间本机版本有变化，请重新运行。'
-# Git checks untracked path collisions at merge time, including ignored files.
 git -c user.name=AgentOS -c user.email=agentos@localhost merge \
     --ff --no-edit --no-autostash --no-overwrite-ignore "$target" ||
     stop_update '合并未完成，请保留现场并核对，不要强制覆盖。'
