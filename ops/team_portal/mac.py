@@ -116,7 +116,7 @@ def report(p,status,failed=0):
 def main(action):
     if sys.platform!='darwin' or os.getuid()==0:raise b.SetupError('请用 Mac 当前登录账号执行，不要使用 sudo。')
     from . import onboarding
-    if action=='setup':onboarding.require_terminal()
+    if action=='setup' or action in onboarding.OPTIONAL:onboarding.require_terminal()
     os.umask(0o077)
     if action!='check':HOME.mkdir(parents=True,exist_ok=True,mode=0o700)
     if action=='status':
@@ -128,7 +128,7 @@ def main(action):
         stop(JOB)
         print('已暂停本机定时同步。')
         return
-    if action not in ('setup','sync','local','check'):raise b.SetupError('支持 setup / sync / status / pause / local / check')
+    if action not in ('setup','sync','local','check',*onboarding.OPTIONAL):raise b.SetupError('支持 setup / sync / status / pause / local / check / documents / backup / bot')
     if CONFIG.exists():
         p=json.loads(CONFIG.read_text('utf8'))
         p['token']=keychain(p['device'])
@@ -179,6 +179,14 @@ def main(action):
     if action=='check':
         raise SystemExit(onboarding.inspect(p,'enabled' if loaded(JOB) else 'absent'))
     print('当前成员',p['user_id'])
+    if action in onboarding.OPTIONAL:
+        if action=='bot' and MARK.exists():
+            agent=api('/api/feishu/agent')
+            if agent['enabled']:
+                b.check_tools(agent)
+                print('云端飞书问答已开启，保留原配置。')
+                return
+        return onboarding.optional(p,action,lambda: b.migrate(STATE,api,task))
     if action=='local':
         if not MARK.exists():raise b.SetupError('无本机迁移记录。')
         cfg=b.bot_fields(STATE/'bridge.env')
@@ -189,18 +197,12 @@ def main(action):
         task('RestoreBridge')
         print('云端已关闭。本机飞书运行',loaded(BRIDGE))
         return
-    from team_portal.sync_client import configure_documents
     result=onboarding.configure(p)
-    if result not in ('pending','failed'):
-        try:configure_documents(p)
-        except EOFError:print('保留飞书文档原设置。')
     install()
     retire()
     print('已启动定时同步，请在网站确认首次上传结果。本机旧互查已停用。')
     try:
         onboarding.finish(result)
-        if input('迁移飞书将把机器人凭据交给云端，停用本机接收，并授权个人模型计费和回复文件。输入 Y 迁移，回车跳过 ').strip().upper()=='Y':
-            b.migrate(STATE,api,task)
     finally:report(p,'status')
 
 if __name__=='__main__':
