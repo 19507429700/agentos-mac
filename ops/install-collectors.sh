@@ -69,7 +69,7 @@ if [[ -f "$STATE/feishu_user_token.json" ]]; then
   else
     echo "==> 飞书：已经在采了（定时任务每 10 分钟一次）"
   fi
-  echo "    之后每 10 分钟自动拉。日志：$STATE/logs/collect-feishu.log"
+  echo "    每 10 分钟本机检查，飞书按采集间隔和预算联网。日志：$STATE/logs/collect-feishu.log"
 else
   echo "==> 飞书还没以你本人身份授权，跳过（先运行：python3 $REPO/ops/feishu_auth.py）"
 fi
