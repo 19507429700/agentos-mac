@@ -166,7 +166,7 @@ def main(action):
     if action=='sync':
         try:
             p['_bound_archive']=True
-            result=run(p)
+            result=run(p,client_updates=True)
         except SyncBusy:return
         except Exception:
             report(p,'failed',1)
