@@ -11,6 +11,10 @@ fi
 if [[ "$action" == check ]]; then export AGENTOS_CHECK_WRAPPER=1; fi
 status=0
 "$py" -B -m team_portal.mac "$action" || status=$?
+# Ordinary-only checks already verified the sync task. Skip unrelated runtime checks.
+if [[ "$action" == check && ( $status == 10 || $status == 13 ) ]]; then
+    exit "$((status - 10))"
+fi
 if [[ "$action" == check && ( $status == 0 || $status == 3 ) ]]; then
     /usr/bin/python3 -I -B "$PWD/mac_runtime.py" check || { echo 'CHECK INCOMPLETE'; exit 2; }
     if [[ $status == 3 ]]; then

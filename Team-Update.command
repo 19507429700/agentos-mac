@@ -37,15 +37,41 @@ case "${1:-}" in
 esac
 
 # Let Git match paths. Never split filenames on spaces or decode quoted Chinese names.
-exclude_notes=':(top,glob,exclude)spaces/me/kb/**/*.[mM][dD]'
+exclude_notes=(
+    ':(top,glob,exclude)spaces/me/kb/**/.gitkeep'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[mM][dD]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[tT][xX][tT]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[cC][sS][vV]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[jJ][sS][oO][nN]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[pP][dD][fF]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[dD][oO][cC]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[dD][oO][cC][xX]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[xX][lL][sS]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[xX][lL][sS][xX]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[pP][pP][tT]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[pP][pP][tT][xX]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[pP][nN][gG]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[jJ][pP][gG]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[jJ][pP][eE][gG]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[gG][iI][fF]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[wW][eE][bB][pP]'
+    ':(top,glob,exclude)spaces/me/kb/**/?*.[sS][vV][gG]'
+)
 check_notes_only() {
-    local changes line
-    git diff --quiet --no-ext-diff --ignore-submodules=none "$@" -- . "$exclude_notes" \
-        ':(top,glob,exclude)spaces/me/kb/templates/**/*.[dD][oO][cC][xX]' \
-        ':(top,glob,exclude)spaces/me/kb/**/.gitkeep' ||
-        stop_update '发现笔记以外的改动或无法核对差异，已停止更新。'
-    # Only regular notes, DOCX templates and .gitkeep, including deletions. --raw quotes embedded newlines in names.
-    changes=$(git diff --raw --no-renames --no-ext-diff "$@" -- spaces/me/kb)
+    local changes line other
+    git diff --quiet --no-renames --no-ext-diff --ignore-submodules=none "$@" -- . "${exclude_notes[@]}" ||
+        stop_update '发现知识库白名单以外的改动或无法核对差异，已停止更新。'
+    if (( $# == 0 )); then
+        other=$(git ls-files --others --exclude-standard -- spaces/me/kb "${exclude_notes[@]}")
+        [[ -z "$other" ]] || stop_update '知识库有未跟踪的非白名单文件，请先核对。'
+        (set -o pipefail
+         git ls-files --others --exclude-standard -z -- spaces/me/kb |
+             while IFS= read -r -d '' line; do
+                 [[ -f "$line" && ! -L "$line" && ! -x "$line" ]] || exit 1
+             done) || stop_update '知识库有未跟踪的目录、链接或可执行文件，请先核对。'
+    fi
+    # Allow only regular files and deletions, including in private backup commits.
+    changes=$(git diff --raw --no-renames --no-ext-diff --ignore-submodules=none "$@" -- spaces/me/kb)
     while IFS= read -r line; do
         case "$line" in
             ''|':100644 100644 '*|':000000 100644 '*|':100644 000000 '*) ;;

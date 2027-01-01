@@ -80,8 +80,9 @@ def note_changes(repo,*revisions):
         modes=fields[i].split()[:2]
         path=fields[i+1]
         if (modes not in ([':100644','100644'],[':000000','100644'],[':100644','000000'])
-                or not re.fullmatch(r'spaces/me/kb/(?:[^/]+/)*(?:[^/]+[.][mM][dD]|[.]gitkeep)|spaces/me/kb/templates/(?:[^/]+/)*[^/]+[.][dD][oO][cC][xX]',path)):
-            raise NotReady('存在私人笔记和模板以外的改动，停止自动合并。')
+                or not re.fullmatch(r'spaces/me/kb/(?:[^/]+/)*(?:[^/]+[.]'
+                                    r'(?ai:md|txt|csv|json|pdf|doc|docx|xls|xlsx|ppt|pptx|png|jpg|jpeg|gif|webp|svg)|[.]gitkeep)',path)):
+            raise NotReady('存在知识库白名单以外的改动，停止自动合并。')
         names.add(unicodedata.normalize('NFC',path).casefold())
     return names
 

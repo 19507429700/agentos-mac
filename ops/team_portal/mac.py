@@ -177,7 +177,7 @@ def main(action):
     if api('/api/storage/health')['instance']!=p['expected_instance'] or api('/api/me')['user']['id']!=p['user_id']:
         raise b.SetupError('网站实例或成员不一致，未修改本机任务。')
     if action=='check':
-        raise SystemExit(onboarding.inspect(p,'enabled' if loaded(JOB) else 'absent'))
+        raise SystemExit(onboarding.command_check(p,'enabled' if loaded(JOB) else 'absent'))
     print('当前成员',p['user_id'])
     if action in onboarding.OPTIONAL:
         if action=='bot' and MARK.exists():

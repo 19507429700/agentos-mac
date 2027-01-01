@@ -47,6 +47,9 @@ class CloudTests(unittest.TestCase):
 
     def test_login(self):
         config=self.root/'device.json'
+        raw_env=patch.dict(mac.os.environ, {'AGENTOS_RAW':str(self.raw)})
+        raw_env.start()
+        self.addCleanup(raw_env.stop)
         with patch('team_portal.onboarding.require_terminal'),patch('team_portal.onboarding.configure',return_value='declined'),patch.multiple(mac,HOME=self.root,CONFIG=config,RAW=self.raw),patch.object(mac.sys,'platform','darwin'),patch.object(mac.os,'getuid',return_value=501,create=True),patch.object(mac.os,'umask'),patch.object(b,'enroll',return_value=dict(device='mac_abc',user_id='member',token='private',expected_instance='demo')),patch.object(mac,'keychain'),patch.object(mac,'request',side_effect=[{'instance':'demo'},{'user':{'id':'member'}}]),patch.object(mac,'install') as install,patch.object(mac,'retire') as retire,patch.object(mac,'report'),patch('builtins.input',side_effect=['member']),patch.object(mac.getpass,'getpass',return_value='fake'):
             mac.main('setup')
             install.assert_called_once()

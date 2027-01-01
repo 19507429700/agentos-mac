@@ -54,6 +54,17 @@ class MacInstall(unittest.TestCase):
         self.pull_count+=1
         rt.git(self.runtime,'pull','--ff-only')
 
+    def test_runtime_document_allowlist_and_program_rejection(self):
+        base=rt.git(self.runtime,'rev-parse','HEAD')
+        for name in ('.gitkeep', '文档.DOCX', 'data.JsOn', '图.sVg', 'local.PDF'):
+            (self.runtime/self.kb/name).write_bytes(b'fixture')
+        rt.git(self.runtime,'add','--',str(self.kb))
+        rt.git(self.runtime,'commit','-qm','documents')
+        self.assertEqual(len(rt.note_changes(self.runtime,base,'HEAD')),5)
+        self.commit(self.runtime,self.kb/'fake.pdf.sh','script')
+        with self.assertRaises(rt.NotReady):
+            rt.note_changes(self.runtime,base,'HEAD')
+
     def test_real_divergence_recovered_and_second_run_idempotent(self):
         note=self.commit(self.runtime,self.kb/'profile.md','new private note')
         old=self.commit(self.repo,'new_program.py','print(1)')
