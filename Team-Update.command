@@ -1,11 +1,34 @@
 #!/bin/bash
 set -eu
-cd "$(dirname "$0")"
+seed=$(cd "$(dirname "$0")" && pwd -P)
+cd "$seed"
 
 stop_update() {
     printf '%s\n' "$1" >&2
     exit 1
 }
+
+source_url='https://github.com/19507429700/agentos-mac.git'
+[[ $# -le 1 ]] || stop_update 'Usage: Team-Update.command [bootstrap]'
+case "${1:-}" in
+    '') bootstrap=0 ;;
+    bootstrap)
+        bootstrap=1
+        install="$HOME/AgentOS"
+        [[ -d "$install/.git" && -f "$install/ops/collect_feishu.py" && ! -L "$install" ]] ||
+            stop_update '未找到可补齐的原 Git 安装，请保留原目录。'
+        [[ "$(git config --local --get remote.origin.url)" == "$source_url" ]] ||
+            stop_update '更新来源与 Mac 原仓库不符。'
+        expected=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
+        [[ "$expected" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify 'HEAD^{commit}')" == "$expected" ]] ||
+            stop_update '临时副本不是原仓库 main。'
+        git diff --quiet HEAD -- Team-Cloud.command Team-Update.command ||
+            stop_update '临时更新入口已改变，请重新获取。'
+        cd "$install"
+        [[ "$(pwd -P)" != "$seed" ]] || stop_update '不要在原安装目录内运行 bootstrap。'
+        ;;
+    *) stop_update 'Usage: Team-Update.command [bootstrap]' ;;
+esac
 
 # Let Git match paths. Never split filenames on spaces or decode quoted Chinese names.
 exclude_notes=':(top,glob,exclude)spaces/me/kb/**/*.[mM][dD]'
@@ -37,10 +60,14 @@ check_worktree() {
 [[ -e .git ]] || stop_update '未找到本机 Git 安装目录。'
 head=$(git rev-parse --verify 'HEAD^{commit}')
 check_worktree
-git -c http.version=HTTP/1.1 fetch --no-tags --no-recurse-submodules \
-    https://github.com/19507429700/agentos-mac.git refs/heads/main
+if (( bootstrap )); then
+    git fetch --no-tags --no-recurse-submodules "$seed" refs/heads/main
+else
+    git -c http.version=HTTP/1.1 fetch --no-tags --no-recurse-submodules "$source_url" refs/heads/main
+fi
 target=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
 [[ $target =~ ^[0-9a-f]{40}$ ]] || stop_update '未能核实团队版本。'
+if (( bootstrap )) && [[ "$target" != "$expected" ]]; then stop_update '来源版本变化，未合并。'; fi
 base=$(git merge-base --all "$head" "$target") || stop_update '没有找到共同版本，已停止更新。'
 [[ $base =~ ^[0-9a-f]{40}$ ]] || stop_update '共同版本不唯一，已停止更新。'
 
@@ -75,4 +102,12 @@ git -c user.name=AgentOS -c user.email=agentos@localhost merge \
     --ff --no-edit --no-autostash --no-overwrite-ignore "$target" ||
     stop_update '合并未完成，请保留现场并核对，不要强制覆盖。'
 git merge-base --is-ancestor "$target" HEAD || stop_update '未能核实团队版本，请保留现场。'
-echo "UPDATE OK  已包含团队版本 $target。下轮同步自动使用新程序，无需重新绑定。"
+if (( bootstrap )); then
+    for file in Team-Cloud.command Team-Update.command ops/team_portal/mac.py ops/collect_feishu.py; do
+        [[ -f "$file" ]] || stop_update '更新文件不完整，请保留现场。'
+    done
+    git diff --quiet --no-ext-diff "$target" -- Team-Cloud.command Team-Update.command ops/team_portal/mac.py ops/collect_feishu.py ||
+        stop_update '本机文件与目标版本不一致，请核对。'
+fi
+echo "UPDATE OK  已包含团队版本 $target。已接入的电脑下轮使用新版，无需重新绑定。"
+if (( bootstrap )); then echo '两个入口已就绪。仅更新请用 Team-Update.command，需要接入云端请本人运行 Team-Cloud.command。'; fi
