@@ -159,6 +159,8 @@ class LegacyCommands(unittest.TestCase):
         self.prepare()
         self.git(self.work,'config','--global','--unset-all','url.'+self.team.as_uri()+'.insteadOf')
         self.git(self.work,'config','--global','url.'+(self.work/'unreachable').as_uri()+'.insteadOf',URL)
+        # The test transport changed. Git remote -v expands insteadOf.
+        self.remotes=self.git(self.local,'remote','-v')
         trace=self.work/'trace.log'
         self.env['GIT_TRACE']=trace.as_posix()
         out=self.launch(BOOT)
