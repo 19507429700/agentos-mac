@@ -212,14 +212,15 @@ class IntegrationTest(unittest.TestCase):
             finally:db.close()
             check_daily_review(self,raw,now.date().isoformat(),'workbuddy-',['article-fixture.md'])
 
-    @unittest.skipUnless(ai.os.name=='nt','Windows 用户目录模拟')
-    def test_other_windows_user_default_paths(self):
+    def test_other_user_default_paths(self):
         import importlib.util
         with tempfile.TemporaryDirectory() as tmp:
             home=Path(tmp)/'其他用户 空格'
-            with patch.dict(ai.os.environ,{'USERPROFILE':str(home),'CODEX_HOME':str(home/'数据/Codex')}):
+            with patch.dict(ai.os.environ, {'HOME':str(home), 'USERPROFILE':str(home),
+                                           'CODEX_HOME':str(home/'数据/Codex')}):
                 spec=importlib.util.spec_from_file_location('other_user_collector',ai.__file__)
                 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            self.assertEqual(module.HOME, home)
             self.assertEqual(module.DEFAULT_ROOTS['workbuddy'],[str(home/'.workbuddy/projects')])
             self.assertEqual(module.DEFAULT_ROOTS['codex'][0],str(home/'数据/Codex/sessions'))
 

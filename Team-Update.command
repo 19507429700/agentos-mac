@@ -115,6 +115,8 @@ else
         if [[ $attempt != 3 ]]; then sleep "$attempt"; fi
     done
     if (( ! fetched )); then
+        # Web updates may never fall back to a local mirror, even if config changes mid-fetch.
+        [[ "${AGENTOS_UPDATE_OFFICIAL_ONLY:-}" != 1 ]] || stop_update 'GitHub 连接失败，网页更新只使用原仓库，未合并。'
         mirror=$(git config --local --get agentos.mirrorUrl || :)
         pin=$(git config --local --get agentos.mirrorCommit || :)
         [[ $mirror =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[a-zA-Z0-9_./-]+$ && $pin =~ ^[a-f0-9]{40}$ ]] ||
