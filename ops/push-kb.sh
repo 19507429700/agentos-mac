@@ -28,7 +28,7 @@ RUNTIME=/Users/agentos/agentos
 BRANCH="$(git -C "$REPO" rev-parse --abbrev-ref HEAD)"
 
 echo "==> $(date '+%F %T') 备份知识库（分支 ${BRANCH}）"
-sudo -n -H -u agentos /usr/bin/git -C "$RUNTIME" pull --ff-only
+/usr/bin/python3 -I -B "$REPO/ops/mac_runtime.py" backup-preflight
 sudo -n -H -u agentos "$RUNTIME/ops/backup-kb.sh"
 git -C "$REPO" -c safe.directory="$RUNTIME" pull --ff-only -q "$RUNTIME" "$BRANCH"
 

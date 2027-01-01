@@ -8,17 +8,23 @@ stop_update() {
     exit 1
 }
 
+pin=''
 source_url='https://github.com/19507429700/agentos-mac.git'
 [[ $# -le 1 ]] || stop_update 'Usage: Team-Update.command [bootstrap]'
 case "${1:-}" in
     '') bootstrap=0 ;;
     bootstrap)
         bootstrap=1
-        install="$HOME/AgentOS"
+        install="${AGENTOS_INSTALL_DIR:-$HOME/AgentOS}"
+        [[ "$install" == /* ]] || stop_update '请指定原安装目录的完整路径。'
         [[ -d "$install/.git" && -f "$install/ops/collect_feishu.py" && ! -L "$install" ]] ||
             stop_update '未找到可补齐的原 Git 安装，请保留原目录。'
-        [[ "$(git config --local --get remote.origin.url)" == "$source_url" ]] ||
-            stop_update '更新来源与 Mac 原仓库不符。'
+        origin=$(git config --local --get remote.origin.url)
+        if [[ "$origin" != "$source_url" ]]; then
+            pin=${AGENTOS_UPDATE_COMMIT:-}
+            [[ "$pin" =~ ^[a-f0-9]{40}$ && "$origin" == /* && "$origin" == "${AGENTOS_UPDATE_BUNDLE:-}" &&
+               -f "$origin" && ! -L "$origin" ]] || stop_update '更新来源与 Mac 原仓库不符。'
+        fi
         expected=$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')
         [[ "$expected" =~ ^[a-f0-9]{40}$ && "$(git rev-parse --verify 'HEAD^{commit}')" == "$expected" ]] ||
             stop_update '临时副本不是原仓库 main。'
@@ -34,14 +40,16 @@ esac
 exclude_notes=':(top,glob,exclude)spaces/me/kb/**/*.[mM][dD]'
 check_notes_only() {
     local changes line
-    git diff --quiet --no-ext-diff --ignore-submodules=none "$@" -- . "$exclude_notes" ||
+    git diff --quiet --no-ext-diff --ignore-submodules=none "$@" -- . "$exclude_notes" \
+        ':(top,glob,exclude)spaces/me/kb/templates/**/*.[dD][oO][cC][xX]' \
+        ':(top,glob,exclude)spaces/me/kb/**/.gitkeep' ||
         stop_update '发现笔记以外的改动或无法核对差异，已停止更新。'
-    # Only regular Markdown additions and edits. --raw quotes embedded newlines in names.
+    # Only regular notes, DOCX templates and .gitkeep, including deletions. --raw quotes embedded newlines in names.
     changes=$(git diff --raw --no-renames --no-ext-diff "$@" -- spaces/me/kb)
     while IFS= read -r line; do
         case "$line" in
-            ''|':100644 100644 '*|':000000 100644 '*) ;;
-            *) stop_update '知识库中有删除、链接或文件类型变化，请先核对。' ;;
+            ''|':100644 100644 '*|':000000 100644 '*|':100644 000000 '*) ;;
+            *) stop_update '知识库中有链接、执行权限或文件类型变化，请先核对。' ;;
         esac
     done <<< "$changes"
 }
@@ -62,10 +70,35 @@ head=$(git rev-parse --verify 'HEAD^{commit}')
 check_worktree
 if (( bootstrap )); then
     git fetch --no-tags --no-recurse-submodules "$seed" refs/heads/main
+elif [[ -n "${AGENTOS_UPDATE_BUNDLE:-}" ]]; then
+    pin=${AGENTOS_UPDATE_COMMIT:-}
+    [[ $pin =~ ^[a-f0-9]{40}$ && "$AGENTOS_UPDATE_BUNDLE" == /* && -f "$AGENTOS_UPDATE_BUNDLE" && ! -L "$AGENTOS_UPDATE_BUNDLE" ]] ||
+        stop_update '请先独立确认离线数据的完整提交号和路径。'
+    git bundle verify "$AGENTOS_UPDATE_BUNDLE"
+    git fetch --no-tags --no-recurse-submodules "$AGENTOS_UPDATE_BUNDLE" refs/heads/main
+    echo '正在使用指定的离线版本。网络恢复后请再检查最新版本。'
 else
-    git -c http.version=HTTP/1.1 fetch --no-tags --no-recurse-submodules "$source_url" refs/heads/main
+    fetched=0
+    for attempt in 1 2 3; do
+        echo "从 GitHub 获取团队更新，第 $attempt 次。"
+        if git -c http.version=HTTP/1.1 -c http.lowSpeedTime=20 -c http.lowSpeedLimit=100 \
+            fetch --no-tags --no-recurse-submodules "$source_url" refs/heads/main; then
+            fetched=1
+            break
+        fi
+        if [[ $attempt != 3 ]]; then sleep "$attempt"; fi
+    done
+    if (( ! fetched )); then
+        mirror=$(git config --local --get agentos.mirrorUrl || :)
+        pin=$(git config --local --get agentos.mirrorCommit || :)
+        [[ $mirror =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[a-zA-Z0-9_./-]+$ && $pin =~ ^[a-f0-9]{40}$ ]] ||
+            stop_update 'GitHub 连接失败，未合并。请检查网络或改用核验过的离线数据。'
+        git -c http.version=HTTP/1.1 -c http.lowSpeedTime=20 -c http.lowSpeedLimit=100 \
+            fetch --no-tags --no-recurse-submodules "$mirror" refs/heads/main
+    fi
 fi
 target=$(git rev-parse --verify 'FETCH_HEAD^{commit}')
+if [[ -n "${pin:-}" && "$pin" != "$target" ]]; then stop_update '离线或镜像版本不符，未合并。'; fi
 [[ $target =~ ^[0-9a-f]{40}$ ]] || stop_update '未能核实团队版本。'
 if (( bootstrap )) && [[ "$target" != "$expected" ]]; then stop_update '来源版本变化，未合并。'; fi
 base=$(git merge-base --all "$head" "$target") || stop_update '没有找到共同版本，已停止更新。'
@@ -75,7 +108,7 @@ base=$(git merge-base --all "$head" "$target") || stop_update '没有找到共�
 git diff --quiet --no-ext-diff --ignore-submodules=none "$base" "$target" -- \
     ':(top,icase)spaces/me/kb' ':(top,icase)spaces/me/raw' ||
     stop_update '团队版本涉及个人知识库或采集原文，已停止更新。'
-if [[ "$head" != "$base" && "$target" != "$base" ]]; then
+if [[ "$head" != "$base" ]]; then
     # A previous backup can include older merges. Only its net changes matter.
     check_notes_only "$base" "$head"
 fi
@@ -108,6 +141,13 @@ if (( bootstrap )); then
     done
     git diff --quiet --no-ext-diff "$target" -- Team-Cloud.command Team-Update.command ops/team_portal/mac.py ops/collect_feishu.py ||
         stop_update '本机文件与目标版本不一致，请核对。'
+fi
+# Native runtime scripts execute only after verifying the tracked target bytes.
+if ! git ls-files --error-unmatch -- ops/mac_runtime.py >/dev/null ||
+   ! git diff --quiet --no-ext-diff --ignore-submodules=none "$target" -- ops ||
+   ! /usr/bin/python3 -I -B "$PWD/ops/mac_runtime.py" update; then
+    echo "UPDATE PARTIAL  已合并代码 $target，运行副本或采集任务尚未确认。"
+    exit 4
 fi
 echo "UPDATE OK  已包含团队版本 $target。已接入的电脑下轮使用新版，无需重新绑定。"
 if (( bootstrap )); then echo '两个入口已就绪。仅更新请用 Team-Update.command，需要接入云端请本人运行 Team-Cloud.command。'; fi
